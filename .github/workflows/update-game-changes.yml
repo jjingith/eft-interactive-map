@@ -35,6 +35,11 @@ jobs:
 
       - name: 抓取官方补丁公告
         shell: pwsh
+        env:
+          # Windows runner 默认 cp1252，脚本里的中文 print 会直接失败；
+          # 双保险：脚本内部也 reconfigure 了 stdout，这里再把解释器整体切 UTF-8。
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: "utf-8"
         run: python tools/fetch_game_changes.py --if-changed
 
       - name: 提交变化

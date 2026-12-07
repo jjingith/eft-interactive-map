@@ -20,6 +20,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import serve  # noqa: E402
 
+# GitHub Actions 的 Windows runner 默认按 cp1252 解释子进程 stdout，
+# 中文 print 会抛 UnicodeEncodeError 让整个定时任务失败（2026-12-03 起每 6 小时一次）。
+# 输出统一改 UTF-8；写文件本来就用 utf-8，不受影响。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 
 def _entries_from_file(path: str) -> list[dict]:
     with open(path, encoding="utf-8") as handle:
@@ -65,6 +74,13 @@ def main(argv=None) -> int:
         except (OSError, ValueError):
             old = {}
             old_entries = []
+    # Steam 的新闻窗口只保留最近若干条，更早的补丁会逐渐抓不到。
+    # 快照是历史资料：抓不到的老条目原样保留，避免一次成功运行把历史删掉。
+    # 必须在 --if-changed 比较之前合并，否则条目未变也会因旧条目缺失而反复写文件。
+    known_ids = {entry["id"] for entry in entries}
+    kept = [entry for entry in old_entries if entry["id"] not in known_ids]
+    if kept:
+        entries = sorted(entries + kept, key=lambda e: e["timestamp"], reverse=True)
     if args.if_changed:
         canon = lambda rows: json.dumps(rows, ensure_ascii=False, sort_keys=True)
         if canon(old_entries) == canon(entries):
